@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothDevice
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.compose.foundation.background
@@ -34,13 +35,14 @@ import androidx.compose.ui.zIndex
 private val LocalKeyVibration = staticCompositionLocalOf<() -> Unit> { {} }
 
 private fun vibrate(vibrator: Vibrator?) {
-    vibrator?.vibrate(
-        if (Build.VERSION.SDK_INT >= 29) {
-            VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
-        } else {
-            VibrationEffect.createOneShot(15, VibrationEffect.DEFAULT_AMPLITUDE)
-        },
-    )
+    val effect = VibrationEffect.createOneShot(25, 255)
+    if (Build.VERSION.SDK_INT >= 33) {
+        // Sin uso declarado puede contar como respuesta táctil, que el sistema permite apagar;
+        // aquí manda el interruptor de la app.
+        vibrator?.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_MEDIA))
+    } else {
+        vibrator?.vibrate(effect)
+    }
 }
 
 @Composable
@@ -78,6 +80,7 @@ fun App(
                         prefs.edit().putString("layout", it.name).apply()
                     }, vibration, {
                         vibration = it
+                        if (it) vibrate(vibrator)
                         prefs.edit().putBoolean("vibration", it).apply()
                     }, onGrant, onEnable, onDiscoverable)
                 }
@@ -299,6 +302,7 @@ private fun Keyboard(hid: HidController, layout: Layout, modifier: Modifier) {
             Modifier.weight(1f),
             enabled = strokes != null,
             onLong = accentStrokes?.let { { send(it) } },
+            longLabel = accent?.toString(),
         ) { strokes?.let { send(it) } }
     }
 
@@ -350,10 +354,12 @@ private fun Key(
     enabled: Boolean = true,
     repeat: Boolean = false,
     onLong: (() -> Unit)? = null,
+    longLabel: String? = null,
     onPress: () -> Unit,
 ) {
     val vibrate by rememberUpdatedState(LocalKeyVibration.current)
     var pressed by remember { mutableStateOf(false) }
+    var showLong by remember { mutableStateOf(false) }
     val press by rememberUpdatedState(onPress)
     val long by rememberUpdatedState(onLong)
     KeyBox(label, active || pressed, modifier.pointerInput(enabled, repeat) {
@@ -361,6 +367,7 @@ private fun Key(
         awaitEachGesture {
             pressed = false
             awaitFirstDown().consume()
+            showLong = false
             pressed = true
             vibrate()
             // Las teclas sin acción larga se envían al tocar, no al soltar
@@ -379,6 +386,7 @@ private fun Key(
                     break
                 } catch (_: PointerEventTimeoutCancellationException) {
                     if (alternative != null) {
+                        showLong = true
                         alternative()
                         vibrate()
                         waitForUpOrCancellation()
@@ -390,20 +398,20 @@ private fun Key(
             }
             pressed = false
         }
-    }, enabled, preview = pressed && label.length == 1)
+    }, enabled, preview = (longLabel.takeIf { showLong } ?: label).takeIf { pressed && it.length == 1 })
 }
 
-/** Con [preview] muestra la tecla ampliada por encima del dedo. */
+/** Si [preview] no es null, se muestra ampliado por encima del dedo. */
 @Composable
 private fun KeyBox(
     label: String,
     active: Boolean,
     modifier: Modifier,
     enabled: Boolean = true,
-    preview: Boolean = false,
+    preview: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    BoxWithConstraints(modifier.fillMaxHeight().zIndex(if (preview) 1f else 0f)) {
+    BoxWithConstraints(modifier.fillMaxHeight().zIndex(if (preview != null) 1f else 0f)) {
         Box(
             Modifier.fillMaxSize().padding(2.dp).clip(RoundedCornerShape(8.dp))
                 .background(if (active) colors.primary else colors.secondaryContainer),
@@ -418,13 +426,13 @@ private fun KeyBox(
                 textAlign = TextAlign.Center,
             )
         }
-        if (preview) {
+        if (preview != null) {
             Box(
                 Modifier.fillMaxSize().offset(y = -maxHeight).clip(RoundedCornerShape(8.dp))
                     .background(colors.primary),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, color = colors.onPrimary, fontSize = 28.sp, maxLines = 1)
+                Text(preview, color = colors.onPrimary, fontSize = 28.sp, maxLines = 1)
             }
         }
     }
