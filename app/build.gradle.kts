@@ -15,6 +15,18 @@ android {
         versionCode = 3
         versionName = "0.3"
     }
+    // Firma fija para poder actualizar sin desinstalar. El almacén llega por un secreto de
+    // GitHub; la contraseña no protege nada por sí sola. Sin él se usa la clave de depuración local.
+    val keystorePath = System.getenv("SIGNING_KEYSTORE").orEmpty()
+    if (keystorePath.isNotEmpty()) {
+        signingConfigs.getByName("debug") {
+            storeFile = file(keystorePath)
+            storeType = "pkcs12"
+            storePassword = "teclado-bt"
+            keyAlias = "teclado"
+            keyPassword = "teclado-bt"
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

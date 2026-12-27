@@ -13,8 +13,9 @@ el perfil HID de Bluetooth.
 2. Descomprime el ZIP en el celular y abre `app-debug.apk`. Android pedirá permiso
    para instalar apps de esa fuente.
 
-Cada compilación se firma con una clave de depuración distinta. Para actualizar hay
-que desinstalar antes la versión anterior.
+Con el secreto `SIGNING_KEY` (almacén PKCS12 en base64) todas las compilaciones llevan la
+misma firma y se instalan encima de la anterior. Sin él, cada una lleva una clave distinta
+y hay que desinstalar antes la versión previa.
 
 ## Conectar
 
