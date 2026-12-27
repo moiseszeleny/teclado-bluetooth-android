@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 enum class Status { OFF, STARTING, UNSUPPORTED, READY, CONNECTING, CONNECTED }
@@ -31,7 +32,7 @@ class HidController(app: Application) : AndroidViewModel(app) {
 
     private val adapter = app.getSystemService(BluetoothManager::class.java)?.adapter
     private val main = Handler(Looper.getMainLooper())
-    private val sender = Executors.newSingleThreadExecutor()
+    private val sender = Executors.newSingleThreadScheduledExecutor()
 
     @Volatile private var hid: BluetoothHidDevice? = null
     private var registered = false
@@ -143,6 +144,14 @@ class HidController(app: Application) : AndroidViewModel(app) {
                 send(target, HidReports.KEYBOARD_ID, HidReports.keyboard(0, 0))
                 Thread.sleep(KEY_GAP_MS)
             }
+            // sendReport puede aceptar un informe que el enlace luego descarta. Repetir "todo
+            // soltado" es inocuo (cada tarea termina sin teclas pulsadas) y llega antes de
+            // que la tablet empiece a repetir la letra.
+            for (delay in RELEASE_AGAIN_MS) {
+                sender.schedule({
+                    send(target, HidReports.KEYBOARD_ID, HidReports.keyboard(0, 0))
+                }, delay, TimeUnit.MILLISECONDS)
+            }
         }
     }
 
@@ -222,6 +231,7 @@ class HidController(app: Application) : AndroidViewModel(app) {
         const val RIGHT = 2
         private const val KEY_GAP_MS = 8L
         private const val MOVE_GAP_MS = 8L
+        private val RELEASE_AGAIN_MS = longArrayOf(40, 120, 250)
         private const val SEND_ATTEMPTS = 20
         private const val RETRY_GAP_MS = 5L
     }

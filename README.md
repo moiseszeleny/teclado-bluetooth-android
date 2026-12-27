@@ -22,7 +22,8 @@ que desinstalar antes la versión anterior.
 2. Abre la app en el celular, da el permiso y pulsa **Hacer visible**.
 3. En la tablet, abre Ajustes → Bluetooth y elige el celular.
 4. En los ajustes de teclado físico de la tablet, elige la misma distribución que en la
-   app (por defecto, español de Latinoamérica). Si no coincide, saldrán otros símbolos.
+   app (por defecto, español de Latinoamérica). Si no coincide, saldrán otros símbolos
+   (por ejemplo, `;` en lugar de `ñ` si la tablet está en inglés).
 
 La app debe estar abierta en pantalla: Android corta la conexión en segundo plano.
 
@@ -32,6 +33,9 @@ La app debe estar abierta en pantalla: Android corta la conexión en segundo pla
 - Shift, Ctrl y Alt se aplican a la siguiente tecla: `Ctrl` y luego `c` copia.
 - Touchpad: un dedo mueve, un toque hace clic, dos dedos desplazan y un toque con dos
   dedos hace clic derecho. Para arrastrar, mantén **Izquierdo** y mueve con otro dedo.
+
+- **Cursor ×2**, arriba, cambia la velocidad del touchpad (de ×1 a ×5).
+- La vibración se activa o desactiva en la pantalla de conexión.
 
 ## Compilar
 

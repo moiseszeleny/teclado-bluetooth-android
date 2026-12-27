@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.moiseszeleny.tecladobt"
         minSdk = 28 // BluetoothHidDevice existe desde Android 9
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2"
+        versionCode = 3
+        versionName = "0.3"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

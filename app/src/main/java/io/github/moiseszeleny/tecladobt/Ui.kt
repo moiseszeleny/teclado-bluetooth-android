@@ -4,6 +4,9 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
 import android.content.Context
 import android.content.res.Configuration
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -17,16 +20,28 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+
+/** Vibración breve al pulsar una tecla; no hace nada si está desactivada en la app. */
+private val LocalKeyVibration = staticCompositionLocalOf<() -> Unit> { {} }
+
+private fun vibrate(vibrator: Vibrator?) {
+    vibrator?.vibrate(
+        if (Build.VERSION.SDK_INT >= 29) {
+            VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
+        } else {
+            VibrationEffect.createOneShot(15, VibrationEffect.DEFAULT_AMPLITUDE)
+        },
+    )
+}
 
 @Composable
 fun App(
@@ -37,7 +52,11 @@ fun App(
     onEnable: () -> Unit,
     onDiscoverable: () -> Unit,
 ) {
-    val prefs = LocalContext.current.getSharedPreferences("ajustes", Context.MODE_PRIVATE)
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("ajustes", Context.MODE_PRIVATE) }
+    val vibrator = remember { context.getSystemService(Vibrator::class.java) }
+    var vibration by remember { mutableStateOf(prefs.getBoolean("vibration", true)) }
+    var speed by remember { mutableIntStateOf(prefs.getInt("speed", 2)) }
     var layout by remember {
         mutableStateOf(Layout.entries.find { it.name == prefs.getString("layout", null) } ?: Layout.LATAM)
     }
@@ -45,11 +64,21 @@ fun App(
         Surface(Modifier.fillMaxSize()) {
             Box(Modifier.safeDrawingPadding().padding(6.dp)) {
                 if (granted && hid.status == Status.CONNECTED) {
-                    Remote(hid, layout)
+                    CompositionLocalProvider(
+                        LocalKeyVibration provides { if (vibration) vibrate(vibrator) },
+                    ) {
+                        Remote(hid, layout, speed) {
+                            speed = speed % MAX_SPEED + 1
+                            prefs.edit().putInt("speed", speed).apply()
+                        }
+                    }
                 } else {
                     Setup(hid, granted, devices, layout, {
                         layout = it
                         prefs.edit().putString("layout", it.name).apply()
+                    }, vibration, {
+                        vibration = it
+                        prefs.edit().putBoolean("vibration", it).apply()
                     }, onGrant, onEnable, onDiscoverable)
                 }
             }
@@ -65,6 +94,8 @@ private fun Setup(
     devices: List<BluetoothDevice>,
     layout: Layout,
     onLayout: (Layout) -> Unit,
+    vibration: Boolean,
+    onVibration: (Boolean) -> Unit,
     onGrant: () -> Unit,
     onEnable: () -> Unit,
     onDiscoverable: () -> Unit,
@@ -114,43 +145,51 @@ private fun Setup(
         }
 
         Text("Distribución", style = MaterialTheme.typography.titleMedium)
-        Text("Debe coincidir con la del teclado físico en los ajustes de la tablet.")
+        Text("Debe coincidir con la del teclado físico en los ajustes de la tablet. " +
+            "Si al pulsar ñ sale «;», la tablet está en inglés.")
         Layout.entries.forEach { l ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(selected = l == layout, onClick = { onLayout(l) })
                 Text(l.title)
             }
         }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Vibrar al teclear", Modifier.weight(1f))
+            Switch(checked = vibration, onCheckedChange = onVibration)
+        }
     }
 }
 
 @SuppressLint("MissingPermission")
 @Composable
-private fun Remote(hid: HidController, layout: Layout) {
+private fun Remote(hid: HidController, layout: Layout, speed: Int, onSpeed: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(hid.host?.name ?: "Conectado", Modifier.weight(1f).padding(start = 8.dp), maxLines = 1)
+            TextButton(onClick = onSpeed) { Text("Cursor ×$speed") }
             TextButton(onClick = hid::disconnect) { Text("Desconectar") }
         }
         if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) {
             Row(Modifier.weight(1f)) {
                 Keyboard(hid, layout, Modifier.weight(2f).fillMaxHeight())
-                Touchpad(hid, Modifier.weight(1f).fillMaxHeight())
+                Touchpad(hid, speed, Modifier.weight(1f).fillMaxHeight())
             }
         } else {
-            Touchpad(hid, Modifier.weight(1f).fillMaxWidth())
+            Touchpad(hid, speed, Modifier.weight(1f).fillMaxWidth())
             Keyboard(hid, layout, Modifier.weight(1.1f).fillMaxWidth())
         }
     }
 }
 
-private const val POINTER_SPEED = 1.6f // unidades de ratón por dp
+private const val POINTER_SPEED = 1.6f // unidades de ratón por dp con velocidad ×1
+private const val MAX_SPEED = 5
 private const val TAP_MS = 220L
 private const val SCROLL_DP = 18f // dp por paso de rueda
 
 /** Un dedo mueve, toque = clic; dos dedos desplazan, toque con dos = clic derecho. */
 @Composable
-private fun Touchpad(hid: HidController, modifier: Modifier) {
+private fun Touchpad(hid: HidController, speed: Int, modifier: Modifier) {
+    val gain by rememberUpdatedState(speed * POINTER_SPEED)
     Column(modifier.padding(3.dp)) {
         Box(
             Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(12.dp))
@@ -176,7 +215,7 @@ private fun Touchpad(hid: HidController, modifier: Modifier) {
                             if (down.size >= 2) {
                                 hid.scroll(delta.y / density / SCROLL_DP)
                             } else if (fingers == 1) {
-                                hid.move(delta.x / density * POINTER_SPEED, delta.y / density * POINTER_SPEED)
+                                hid.move(delta.x / density * gain, delta.y / density * gain)
                             }
                         }
                         if (last - first.uptimeMillis < TAP_MS && travelled < viewConfiguration.touchSlop) {
@@ -198,9 +237,13 @@ private fun Touchpad(hid: HidController, modifier: Modifier) {
 /** Sigue pulsado mientras el dedo esté encima, para poder arrastrar con otro dedo. */
 @Composable
 private fun MouseButton(hid: HidController, mask: Int, label: String, modifier: Modifier) {
-    KeyBox(label, false, modifier.pointerInput(hid, mask) {
+    val vibrate by rememberUpdatedState(LocalKeyVibration.current)
+    var pressed by remember { mutableStateOf(false) }
+    KeyBox(label, pressed, modifier.pointerInput(hid, mask) {
         awaitEachGesture {
             awaitFirstDown().consume()
+            pressed = true
+            vibrate()
             hid.button(mask, true)
             try {
                 do {
@@ -208,6 +251,7 @@ private fun MouseButton(hid: HidController, mask: Int, label: String, modifier: 
                     event.changes.forEach { it.consume() }
                 } while (event.changes.any { it.pressed })
             } finally {
+                pressed = false
                 hid.button(mask, false)
             }
         }
@@ -308,19 +352,23 @@ private fun Key(
     onLong: (() -> Unit)? = null,
     onPress: () -> Unit,
 ) {
-    val haptic = LocalHapticFeedback.current
+    val vibrate by rememberUpdatedState(LocalKeyVibration.current)
+    var pressed by remember { mutableStateOf(false) }
     val press by rememberUpdatedState(onPress)
     val long by rememberUpdatedState(onLong)
-    KeyBox(label, active, modifier.pointerInput(enabled, repeat) {
+    KeyBox(label, active || pressed, modifier.pointerInput(enabled, repeat) {
         if (!enabled) return@pointerInput
         awaitEachGesture {
+            pressed = false
             awaitFirstDown().consume()
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            pressed = true
+            vibrate()
             // Las teclas sin acción larga se envían al tocar, no al soltar
             val alternative = long
             if (alternative == null) press()
             if (!repeat && alternative == null) {
                 waitForUpOrCancellation()
+                pressed = false
                 return@awaitEachGesture
             }
             var wait = LONG_MS
@@ -332,6 +380,7 @@ private fun Key(
                 } catch (_: PointerEventTimeoutCancellationException) {
                     if (alternative != null) {
                         alternative()
+                        vibrate()
                         waitForUpOrCancellation()
                         break
                     }
@@ -339,25 +388,44 @@ private fun Key(
                     wait = REPEAT_MS
                 }
             }
+            pressed = false
         }
-    }, enabled)
+    }, enabled, preview = pressed && label.length == 1)
 }
 
+/** Con [preview] muestra la tecla ampliada por encima del dedo. */
 @Composable
-private fun KeyBox(label: String, active: Boolean, modifier: Modifier, enabled: Boolean = true) {
+private fun KeyBox(
+    label: String,
+    active: Boolean,
+    modifier: Modifier,
+    enabled: Boolean = true,
+    preview: Boolean = false,
+) {
     val colors = MaterialTheme.colorScheme
-    Box(
-        modifier.fillMaxHeight().padding(2.dp).clip(RoundedCornerShape(8.dp))
-            .background(if (active) colors.primary else colors.secondaryContainer),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            label,
-            color = (if (active) colors.onPrimary else colors.onSecondaryContainer)
-                .copy(alpha = if (enabled) 1f else 0.3f),
-            fontSize = if (label.length > 2) 12.sp else 18.sp,
-            maxLines = 1,
-            textAlign = TextAlign.Center,
-        )
+    BoxWithConstraints(modifier.fillMaxHeight().zIndex(if (preview) 1f else 0f)) {
+        Box(
+            Modifier.fillMaxSize().padding(2.dp).clip(RoundedCornerShape(8.dp))
+                .background(if (active) colors.primary else colors.secondaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                label,
+                color = (if (active) colors.onPrimary else colors.onSecondaryContainer)
+                    .copy(alpha = if (enabled) 1f else 0.3f),
+                fontSize = if (label.length > 2) 12.sp else 18.sp,
+                maxLines = 1,
+                textAlign = TextAlign.Center,
+            )
+        }
+        if (preview) {
+            Box(
+                Modifier.fillMaxSize().offset(y = -maxHeight).clip(RoundedCornerShape(8.dp))
+                    .background(colors.primary),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, color = colors.onPrimary, fontSize = 28.sp, maxLines = 1)
+            }
+        }
     }
 }
