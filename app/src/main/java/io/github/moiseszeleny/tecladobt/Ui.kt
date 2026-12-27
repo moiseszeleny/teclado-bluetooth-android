@@ -26,6 +26,7 @@ private class Settings(private val prefs: SharedPreferences) {
     )
     private val vibrationState = mutableStateOf(prefs.getBoolean("vibration", true))
     private val speedState = mutableIntStateOf(prefs.getInt("speed", 2).coerceIn(1, MAX_SPEED))
+    private val phoneKeyboardState = mutableStateOf(prefs.getBoolean("phone_keyboard", false))
     private val guideState = mutableStateOf(!prefs.getBoolean("guide_done", false))
 
     var layout: Layout
@@ -37,6 +38,9 @@ private class Settings(private val prefs: SharedPreferences) {
     var speed: Int
         get() = speedState.intValue
         set(v) { speedState.intValue = v; prefs.edit().putInt("speed", v).apply() }
+    var phoneKeyboard: Boolean
+        get() = phoneKeyboardState.value
+        set(v) { phoneKeyboardState.value = v; prefs.edit().putBoolean("phone_keyboard", v).apply() }
     var showGuide: Boolean
         get() = guideState.value
         set(v) { guideState.value = v; prefs.edit().putBoolean("guide_done", !v).apply() }
@@ -71,7 +75,14 @@ fun App(hid: HidController, granted: Boolean, devices: List<BluetoothDevice>, ac
                     granted && hid.status == Status.CONNECTED -> CompositionLocalProvider(
                         LocalKeyVibration provides { if (settings.vibration) vibrate(vibrator) },
                     ) {
-                        Remote(hid, settings.layout, settings.speed) { showSettings = true }
+                        Remote(
+                            hid,
+                            settings.layout,
+                            settings.speed,
+                            settings.phoneKeyboard,
+                            onPhoneKeyboard = { settings.phoneKeyboard = it },
+                            onSettings = { showSettings = true },
+                        )
                     }
                     else -> Connect(hid, granted, devices, actions) { showSettings = true }
                 }
@@ -229,6 +240,7 @@ private fun Guide(hid: HidController, granted: Boolean, settings: Settings, acti
                             Gesture("Hacer clic", "Un toque")
                             Gesture("Desplazar la página", "Desliza dos dedos")
                             Gesture("Escribir á, é, í, ó, ú", "Mantén pulsada la vocal")
+                            Gesture("Dictar o usar autocorrección", "Pulsa «Mi teclado», arriba")
                         }
                     }
                 }

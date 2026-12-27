@@ -42,21 +42,33 @@ fun vibrate(vibrator: Vibrator?) {
 
 @SuppressLint("MissingPermission")
 @Composable
-fun Remote(hid: HidController, layout: Layout, speed: Int, onSettings: () -> Unit) {
+fun Remote(
+    hid: HidController,
+    layout: Layout,
+    speed: Int,
+    phoneKeyboard: Boolean,
+    onPhoneKeyboard: (Boolean) -> Unit,
+    onSettings: () -> Unit,
+) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(hid.host?.name ?: "Conectado", Modifier.weight(1f).padding(start = 8.dp), maxLines = 1)
+            TextButton(onClick = { onPhoneKeyboard(!phoneKeyboard) }) {
+                Text(if (phoneKeyboard) "Teclas" else "Mi teclado")
+            }
             TextButton(onClick = onSettings) { Text("Ajustes") }
             TextButton(onClick = hid::disconnect) { Text("Desconectar") }
         }
         if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) {
             Row(Modifier.weight(1f)) {
-                Keyboard(hid, layout, Modifier.weight(2f).fillMaxHeight())
+                if (phoneKeyboard) PhoneKeyboard(hid, layout, Modifier.weight(2f))
+                else Keyboard(hid, layout, Modifier.weight(2f).fillMaxHeight())
                 Touchpad(hid, speed, Modifier.weight(1f).fillMaxHeight())
             }
         } else {
             Touchpad(hid, speed, Modifier.weight(1f).fillMaxWidth())
-            Keyboard(hid, layout, Modifier.weight(1.1f).fillMaxWidth())
+            if (phoneKeyboard) PhoneKeyboard(hid, layout, Modifier.fillMaxWidth())
+            else Keyboard(hid, layout, Modifier.weight(1.1f).fillMaxWidth())
         }
     }
 }
@@ -143,6 +155,38 @@ private val SYMBOLS = listOf("!\"#$%&/()=", "@+-*_~^`|\\", "[]{}<>:;'°", "¿?¡
 private const val PLAIN = "aeiou"
 private const val ACCENTED = "áéíóú"
 
+/** Teclas que un teclado de celular no tiene. [mods] son los modificadores para la tecla siguiente. */
+@Composable
+fun ControlRow(
+    hid: HidController,
+    mods: Int,
+    onMods: (Int) -> Unit,
+    modifier: Modifier,
+    shift: Boolean = false,
+) = Row(modifier) {
+    @Composable
+    fun special(label: String, usage: Int, repeat: Boolean = false) =
+        Key(label, Modifier.weight(1f), repeat = repeat) {
+            hid.type(listOf(Stroke(usage)), mods)
+            hid.caretMoved()
+            onMods(0)
+        }
+
+    @Composable
+    fun modifierKey(label: String, mask: Int) =
+        Key(label, Modifier.weight(1f), active = mods and mask != 0) { onMods(mods xor mask) }
+
+    special("Esc", Usage.ESC)
+    special("Tab", Usage.TAB)
+    modifierKey("Ctrl", Mod.CTRL)
+    modifierKey("Alt", Mod.ALT)
+    if (shift) modifierKey("⇧", Mod.SHIFT)
+    special("←", Usage.LEFT, repeat = true)
+    special("↑", Usage.UP, repeat = true)
+    special("↓", Usage.DOWN, repeat = true)
+    special("→", Usage.RIGHT, repeat = true)
+}
+
 @Composable
 private fun Keyboard(hid: HidController, layout: Layout, modifier: Modifier) {
     var symbols by remember { mutableStateOf(false) }
@@ -185,16 +229,7 @@ private fun Keyboard(hid: HidController, layout: Layout, modifier: Modifier) {
 
     val row = Modifier.fillMaxWidth()
     Column(modifier) {
-        Row(row.weight(1f)) {
-            special("Esc", Usage.ESC)
-            special("Tab", Usage.TAB)
-            modifierKey("Ctrl", Mod.CTRL)
-            modifierKey("Alt", Mod.ALT)
-            special("←", Usage.LEFT, repeat = true)
-            special("↑", Usage.UP, repeat = true)
-            special("↓", Usage.DOWN, repeat = true)
-            special("→", Usage.RIGHT, repeat = true)
-        }
+        ControlRow(hid, mods, { mods = it }, row.weight(1f))
         val rows = if (symbols) SYMBOLS else LETTERS
         rows.dropLast(1).forEach { line ->
             Row(row.weight(1f)) { line.forEach { c -> key(c) { char(c) } } }

@@ -32,6 +32,8 @@ abrirla se reconecta con el último equipo, salvo que hayas pulsado **Desconecta
 ## Uso
 
 - Mantén pulsada una vocal para escribirla con acento. La ü está en `?#`.
+- **Mi teclado** cambia al teclado habitual del celular (Gboard, etc.), con dictado,
+  deslizamiento y autocorrección. Los emojis no se pueden enviar por Bluetooth HID.
 - Shift, Ctrl y Alt se aplican a la siguiente tecla: `Ctrl` y luego `c` copia.
 - Touchpad: un dedo mueve, un toque hace clic, dos dedos desplazan y un toque con dos
   dedos hace clic derecho. Para arrastrar, mantén **Izquierdo** y mueve con otro dedo.

@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.moiseszeleny.tecladobt"
         minSdk = 28 // BluetoothHidDevice existe desde Android 9
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.5.1"
+        versionCode = 7
+        versionName = "0.6"
     }
     // Firma fija para poder actualizar sin desinstalar. El almacén llega por un secreto de
     // GitHub; la contraseña no protege nada por sí sola. Sin él se usa la clave de depuración local.

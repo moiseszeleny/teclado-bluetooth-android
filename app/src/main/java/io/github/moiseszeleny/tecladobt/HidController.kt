@@ -11,6 +11,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -30,6 +31,12 @@ class HidController(app: Application) : AndroidViewModel(app) {
         private set
     var host by mutableStateOf<BluetoothDevice?>(null)
         private set
+
+    /** Cambia cuando el cursor de texto de la tablet pudo moverse: lo ya escrito no se puede corregir. */
+    var caretMoves by mutableIntStateOf(0)
+        private set
+
+    fun caretMoved() { caretMoves++ }
 
     private val adapter = app.getSystemService(BluetoothManager::class.java)?.adapter
     private val main = Handler(Looper.getMainLooper())
@@ -194,12 +201,15 @@ class HidController(app: Application) : AndroidViewModel(app) {
     fun type(strokes: List<Stroke>, extraMods: Int = 0) {
         val target = host ?: return
         sender.execute {
+            // Un texto largo (dictado, pegar) va más despacio para no saturar la cola del enlace
+            val gap = if (strokes.size > 2) TEXT_GAP_MS else KEY_GAP_MS
             for (s in strokes) {
+                if (host != target) return@execute
                 // Pulsar y soltar van seguidos: si el enlace se detiene entre ambos, la tablet
                 // cree que la tecla sigue pulsada y repite la letra.
                 send(target, HidReports.KEYBOARD_ID, HidReports.keyboard(s.mods or extraMods, s.usage))
                 send(target, HidReports.KEYBOARD_ID, HidReports.keyboard(0, 0))
-                Thread.sleep(KEY_GAP_MS)
+                Thread.sleep(gap)
             }
             // Por si el enlace descarta un informe ya aceptado; es inocuo, porque cada tarea
             // termina sin teclas pulsadas.
@@ -221,6 +231,7 @@ class HidController(app: Application) : AndroidViewModel(app) {
 
     fun button(mask: Int, down: Boolean) {
         val target = host ?: return
+        if (down) caretMoved()
         sender.execute {
             val now = synchronized(lock) {
                 buttons = if (down) buttons or mask else buttons and mask.inv()
@@ -288,6 +299,7 @@ class HidController(app: Application) : AndroidViewModel(app) {
         const val LEFT = 1
         const val RIGHT = 2
         private const val KEY_GAP_MS = 8L
+        private const val TEXT_GAP_MS = 16L
         // Más rápido que el enlace (~11 ms por informe) solo llenaría su cola y retrasaría el cursor
         private const val MOVE_GAP_MS = 12L
         private const val RELEASE_AGAIN_MS = 50L
