@@ -194,15 +194,22 @@ private fun SettingsScreen(
 
 private const val GUIDE_STEPS = 4
 
+/** Una acción por paso; la ayuda para cuando algo falla solo aparece si se pide. */
 @Composable
 private fun Guide(hid: HidController, granted: Boolean, settings: Settings, actions: SystemActions) {
     var step by rememberSaveable { mutableIntStateOf(1) }
     val finish = { settings.showGuide = false }
+    val connected = granted && hid.status == Status.CONNECTED
+    val stepDone = when (step) {
+        1 -> granted && hid.status in listOf(Status.READY, Status.CONNECTING, Status.CONNECTED)
+        2 -> connected
+        else -> true
+    }
     BackHandler { if (step > 1) step-- else finish() }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Paso $step de $GUIDE_STEPS", Modifier.weight(1f))
-            TextButton(onClick = finish) { Text("Omitir") }
+            TextButton(onClick = finish) { Text("Omitir guía") }
         }
         Box(Modifier.weight(1f)) {
             // Cada paso empieza arriba, sin heredar el desplazamiento del anterior
@@ -210,41 +217,18 @@ private fun Guide(hid: HidController, granted: Boolean, settings: Settings, acti
                 Page {
                     when (step) {
                         1 -> {
-                            GuideTitle("Tu celular, como teclado")
-                            Text("Escribe y mueve el cursor de tu tablet desde este celular, por Bluetooth. " +
-                                "En la tablet no hay que instalar nada.")
-                            ConnectionStatus(hid, granted, actions)
+                            GuideTitle("Prepara este celular")
+                            if (stepDone) Text("✓ Este celular ya puede funcionar como teclado.")
+                            else ConnectionStatus(hid, granted, actions)
                         }
-                        2 -> {
-                            GuideTitle("Conecta la tablet")
-                            Text("1. Si ya estaban emparejados pero nunca los has usado con esta app, " +
-                                "olvida el emparejamiento en los dos.\n" +
-                                "2. Pulsa «Hacer visible».\n" +
-                                "3. En la tablet, abre Ajustes → Bluetooth y elige este celular, sin cerrar esta app.")
-                            val ready = ConnectionStatus(hid, granted, actions)
-                            Button(onClick = actions.discoverable, enabled = ready) { Text("Hacer visible") }
-                        }
-                        3 -> {
-                            GuideTitle("Elige el mismo idioma en los dos")
-                            Text("Con el celular conectado, busca «Teclado físico» en los ajustes de la tablet " +
-                                "y elige la misma distribución que aquí:")
-                            LayoutChoice(settings)
-                            val sample = if (settings.layout == Layout.US) "@ [ ] ?" else "ñ á ¿ @"
-                            Text("Para comprobarlo, abre una nota en la tablet y pulsa el botón. " +
-                                "Debe aparecer exactamente: $sample")
-                            Button(
-                                onClick = { hid.type(sample.flatMap { settings.layout.strokes(it).orEmpty() }) },
-                                enabled = hid.status == Status.CONNECTED,
-                            ) { Text("Escribir la prueba") }
-                        }
+                        2 -> GuideConnect(hid, granted, actions)
+                        3 -> GuideTest(hid, connected, settings)
                         else -> {
-                            GuideTitle("Todo listo")
-                            Text("• Un dedo mueve el cursor y un toque hace clic.\n" +
-                                "• Dos dedos desplazan; un toque con dos es clic derecho.\n" +
-                                "• Mantén pulsada una vocal para ponerle acento.\n" +
-                                "• Ctrl, Alt y ⇧ se aplican a la tecla siguiente.\n" +
-                                "• Deja la app en pantalla: Android corta la conexión en segundo plano. " +
-                                "Al volver, se reconecta sola.")
+                            GuideTitle("Así se usa")
+                            Gesture("Mover el cursor", "Desliza un dedo por el touchpad")
+                            Gesture("Hacer clic", "Un toque")
+                            Gesture("Desplazar la página", "Desliza dos dedos")
+                            Gesture("Escribir á, é, í, ó, ú", "Mantén pulsada la vocal")
                         }
                     }
                 }
@@ -252,11 +236,84 @@ private fun Guide(hid: HidController, granted: Boolean, settings: Settings, acti
         }
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = { step-- }, enabled = step > 1) { Text("Atrás") }
-            Button(onClick = { if (step < GUIDE_STEPS) step++ else finish() }) {
+            Button(onClick = { if (step < GUIDE_STEPS) step++ else finish() }, enabled = stepDone) {
                 Text(if (step < GUIDE_STEPS) "Siguiente" else "Empezar")
             }
         }
     }
+}
+
+@Composable
+private fun ColumnScope.GuideConnect(hid: HidController, granted: Boolean, actions: SystemActions) {
+    var help by rememberSaveable { mutableStateOf(false) }
+    GuideTitle("Conecta la tablet")
+    if (!granted || hid.status != Status.READY) {
+        ConnectionStatus(hid, granted, actions)
+        return
+    }
+    Text("En este celular", style = MaterialTheme.typography.titleMedium)
+    Button(onClick = actions.discoverable) { Text("Hacer visible") }
+    Text("En la tablet", style = MaterialTheme.typography.titleMedium)
+    Text("Abre Ajustes → Bluetooth y toca «${hid.localName ?: "el nombre de este celular"}».")
+    if (help) {
+        Text("En los ajustes de Bluetooth de la tablet y de este celular, elige «Olvidar» o «Desvincular» " +
+            "el otro dispositivo. Después repite los dos pasos de arriba.")
+    } else {
+        TextButton(onClick = { help = true }) { Text("No aparece o no se conecta") }
+    }
+}
+
+@Composable
+private fun ColumnScope.GuideTest(hid: HidController, connected: Boolean, settings: Settings) {
+    var sent by rememberSaveable { mutableStateOf(false) }
+    var result by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var choose by rememberSaveable { mutableStateOf(false) }
+    val sample = if (settings.layout == Layout.US) "@ [ ]" else "ñ á ¿"
+
+    GuideTitle("Haz una prueba")
+    Text("Abre una nota en la tablet, toca donde se escribe y pulsa este botón:")
+    Button(
+        onClick = {
+            hid.type(sample.flatMap { settings.layout.strokes(it).orEmpty() })
+            sent = true
+            result = null
+        },
+        enabled = connected,
+    ) { Text("Escribir  $sample") }
+    if (!connected) {
+        Text("La tablet no está conectada. Vuelve al paso anterior.")
+        return
+    }
+    if (!sent) return
+
+    when (result) {
+        null -> {
+            Text("¿Qué apareció en la tablet?", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(onClick = { result = true }) { Text(sample) }
+                OutlinedButton(onClick = { result = false }) { Text("Otra cosa") }
+            }
+        }
+        true -> Text("✓ Perfecto. Pulsa Siguiente.")
+        false -> {
+            Text("Cambia el idioma en la tablet", style = MaterialTheme.typography.titleMedium)
+            Text("1. Abre los Ajustes de la tablet y busca «Teclado físico».\n" +
+                "2. Elige «${settings.layout.title}».\n" +
+                "3. Vuelve a la nota y repite la prueba.")
+            if (choose) {
+                Text("Elige aquí el idioma que tiene la tablet y repite la prueba:")
+                LayoutChoice(settings)
+            } else {
+                TextButton(onClick = { choose = true }) { Text("Prefiero usar otro idioma") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Gesture(what: String, how: String) = Column {
+    Text(what, style = MaterialTheme.typography.titleMedium)
+    Text(how)
 }
 
 @Composable

@@ -55,6 +55,9 @@ class HidController(app: Application) : AndroidViewModel(app) {
     private val flushQueued = AtomicBoolean(false)
 
     val bluetoothOn: Boolean get() = adapter?.isEnabled == true
+    /** Nombre con el que la tablet ve este celular. */
+    val localName: String? get() = runCatching { adapter?.name }.getOrNull()
+
     fun bonded(): List<BluetoothDevice> =
         adapter?.bondedDevices.orEmpty().sortedBy { it.name ?: it.address }
 
