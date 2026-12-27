@@ -200,8 +200,13 @@ class HidController(app: Application) : AndroidViewModel(app) {
     }
 
     private fun send(target: BluetoothDevice, id: Int, data: ByteArray) {
-        // Un permiso revocado o Bluetooth apagado a mitad de envío no debe cerrar la app
-        runCatching { hid?.sendReport(target, id, data) }
+        // Si se pierde el informe de "tecla soltada", la tablet repite la letra: reintentar.
+        repeat(SEND_ATTEMPTS) {
+            // Un permiso revocado o Bluetooth apagado a mitad de envío no debe cerrar la app
+            val sent = runCatching { hid?.sendReport(target, id, data) }.getOrNull() ?: return
+            if (sent) return
+            Thread.sleep(RETRY_GAP_MS)
+        }
     }
 
     override fun onCleared() {
@@ -217,5 +222,7 @@ class HidController(app: Application) : AndroidViewModel(app) {
         const val RIGHT = 2
         private const val KEY_GAP_MS = 8L
         private const val MOVE_GAP_MS = 8L
+        private const val SEND_ATTEMPTS = 20
+        private const val RETRY_GAP_MS = 5L
     }
 }
