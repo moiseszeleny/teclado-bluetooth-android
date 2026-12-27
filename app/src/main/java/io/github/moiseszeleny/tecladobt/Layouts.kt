@@ -71,10 +71,14 @@ private fun latam() = Builder().apply {
     key(0x14, "  @") // AltGr+Q
     key(0x2D, "'?\\")
     key(0x2E, "¿¡")
-    key(0x30, "+*~")
+    key(0x30, "+*")
     key(0x33, "ñÑ")
-    key(0x34, "{[^")
-    key(0x31, "}]`")
+    key(0x34, "{[")
+    key(0x31, "}]")
+    // Con AltGr son teclas muertas en Android: el espacio evita que se combinen con lo siguiente
+    map['~'] = listOf(Stroke(0x30, Mod.ALTGR), Stroke(Usage.SPACE))
+    map['^'] = listOf(Stroke(0x34, Mod.ALTGR), Stroke(Usage.SPACE))
+    map['`'] = listOf(Stroke(0x31, Mod.ALTGR), Stroke(Usage.SPACE))
     key(0x64, "<>")
     key(0x36, ",;")
     key(0x37, ".:")

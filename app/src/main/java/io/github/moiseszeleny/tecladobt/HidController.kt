@@ -139,19 +139,17 @@ class HidController(app: Application) : AndroidViewModel(app) {
         val target = host ?: return
         sender.execute {
             for (s in strokes) {
+                // Pulsar y soltar van seguidos: si el enlace se detiene entre ambos, la tablet
+                // cree que la tecla sigue pulsada y repite la letra.
                 send(target, HidReports.KEYBOARD_ID, HidReports.keyboard(s.mods or extraMods, s.usage))
-                Thread.sleep(KEY_GAP_MS)
                 send(target, HidReports.KEYBOARD_ID, HidReports.keyboard(0, 0))
                 Thread.sleep(KEY_GAP_MS)
             }
-            // sendReport puede aceptar un informe que el enlace luego descarta. Repetir "todo
-            // soltado" es inocuo (cada tarea termina sin teclas pulsadas) y llega antes de
-            // que la tablet empiece a repetir la letra.
-            for (delay in RELEASE_AGAIN_MS) {
-                sender.schedule({
-                    send(target, HidReports.KEYBOARD_ID, HidReports.keyboard(0, 0))
-                }, delay, TimeUnit.MILLISECONDS)
-            }
+            // Por si el enlace descarta un informe ya aceptado; es inocuo, porque cada tarea
+            // termina sin teclas pulsadas.
+            sender.schedule({
+                send(target, HidReports.KEYBOARD_ID, HidReports.keyboard(0, 0))
+            }, RELEASE_AGAIN_MS, TimeUnit.MILLISECONDS)
         }
     }
 
@@ -230,8 +228,9 @@ class HidController(app: Application) : AndroidViewModel(app) {
         const val LEFT = 1
         const val RIGHT = 2
         private const val KEY_GAP_MS = 8L
-        private const val MOVE_GAP_MS = 8L
-        private val RELEASE_AGAIN_MS = longArrayOf(40, 120, 250)
+        // Más rápido que el enlace (~11 ms por informe) solo llenaría su cola y retrasaría el cursor
+        private const val MOVE_GAP_MS = 12L
+        private const val RELEASE_AGAIN_MS = 50L
         private const val SEND_ATTEMPTS = 20
         private const val RETRY_GAP_MS = 5L
     }

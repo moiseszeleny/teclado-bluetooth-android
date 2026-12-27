@@ -28,6 +28,7 @@ class LayoutsTest {
         assertEquals(listOf(Stroke(0x2F), Stroke(0x04)), Layout.LATAM.strokes('á'))
         assertEquals(listOf(Stroke(0x34), Stroke(0x04)), Layout.SPAIN.strokes('á'))
         assertNull(Layout.US.strokes('ñ'))
+        for (c in "~^`") assertEquals(Stroke(Usage.SPACE), Layout.LATAM.strokes(c)?.last())
     }
 
     @Test fun strokesAreUniquePerCharacter() {
