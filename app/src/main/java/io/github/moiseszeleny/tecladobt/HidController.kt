@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothHidDevice
 import android.bluetooth.BluetoothHidDeviceAppSdpSettings
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
@@ -38,6 +39,13 @@ class HidController(app: Application) : AndroidViewModel(app) {
     private var registered = false
     private var requestingProxy = false
 
+    // Reconexión con el último equipo: una vez por cada vuelta a la app, salvo si el usuario desconectó
+    private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private var wantReconnect = false
+    private var userDisconnected = false
+    private var connectingTo: BluetoothDevice? = null
+    private val connectTimeout = Runnable { cancelConnect() }
+
     // Movimiento pendiente: se acumula para que el cursor no se retrase si el enlace va lento
     private val lock = Any()
     private var dx = 0f
@@ -49,6 +57,19 @@ class HidController(app: Application) : AndroidViewModel(app) {
     val bluetoothOn: Boolean get() = adapter?.isEnabled == true
     fun bonded(): List<BluetoothDevice> =
         adapter?.bondedDevices.orEmpty().sortedBy { it.name ?: it.address }
+
+    /** La app vuelve a primer plano: reconecta en cuanto el registro esté listo. */
+    fun onForeground() {
+        wantReconnect = !userDisconnected
+        if (status == Status.READY) reconnect()
+    }
+
+    private fun reconnect() {
+        if (!wantReconnect) return
+        wantReconnect = false
+        val last = prefs.getString(LAST_DEVICE, null) ?: return
+        bonded().find { it.address == last }?.let { connect(it) }
+    }
 
     /** Idempotente. Android anula el registro en segundo plano, así que se llama en cada onStart. */
     fun start() {
@@ -89,16 +110,28 @@ class HidController(app: Application) : AndroidViewModel(app) {
         override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, isRegistered: Boolean) {
             main.post {
                 registered = isRegistered
-                if (!isRegistered) reset() else if (status != Status.CONNECTED) status = Status.READY
+                if (!isRegistered) {
+                    reset()
+                } else if (status != Status.CONNECTED) {
+                    status = Status.READY
+                    reconnect()
+                }
             }
         }
 
         override fun onConnectionStateChanged(device: BluetoothDevice, state: Int) {
             main.post {
                 when (state) {
-                    BluetoothProfile.STATE_CONNECTED -> { host = device; status = Status.CONNECTED }
+                    BluetoothProfile.STATE_CONNECTED -> {
+                        endConnecting()
+                        host = device
+                        status = Status.CONNECTED
+                        userDisconnected = false
+                        prefs.edit().putString(LAST_DEVICE, device.address).apply()
+                    }
                     BluetoothProfile.STATE_CONNECTING -> if (host == null) status = Status.CONNECTING
                     BluetoothProfile.STATE_DISCONNECTED -> if (host == null || host == device) {
+                        endConnecting()
                         host = null
                         synchronized(lock) { buttons = 0; dx = 0f; dy = 0f; wheel = 0f }
                         status = if (registered) Status.READY else Status.OFF
@@ -121,17 +154,37 @@ class HidController(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun endConnecting() {
+        main.removeCallbacks(connectTimeout)
+        connectingTo = null
+    }
+
     private fun reset() {
+        endConnecting()
         registered = false
         host = null
         status = Status.OFF
     }
 
     fun connect(device: BluetoothDevice) {
-        if (hid?.connect(device) == true) status = Status.CONNECTING
+        if (hid?.connect(device) != true) return
+        connectingTo = device
+        status = Status.CONNECTING
+        main.removeCallbacks(connectTimeout)
+        main.postDelayed(connectTimeout, CONNECT_TIMEOUT_MS)
+    }
+
+    /** Abandona el intento en curso, por ejemplo si la tablet está apagada. */
+    fun cancelConnect() {
+        val device = connectingTo
+        endConnecting()
+        if (status != Status.CONNECTING) return
+        device?.let { hid?.disconnect(it) }
+        status = if (registered) Status.READY else Status.OFF
     }
 
     fun disconnect() {
+        userDisconnected = true
         host?.let { hid?.disconnect(it) }
     }
 
@@ -217,6 +270,7 @@ class HidController(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        endConnecting()
         sender.shutdownNow()
         hid?.let {
             runCatching { it.unregisterApp() }
@@ -225,6 +279,9 @@ class HidController(app: Application) : AndroidViewModel(app) {
     }
 
     companion object {
+        const val PREFS = "ajustes"
+        private const val LAST_DEVICE = "last_device"
+        private const val CONNECT_TIMEOUT_MS = 15_000L
         const val LEFT = 1
         const val RIGHT = 2
         private const val KEY_GAP_MS = 8L

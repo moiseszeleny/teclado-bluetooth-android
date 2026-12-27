@@ -26,7 +26,8 @@ y hay que desinstalar antes la versión previa.
    app (por defecto, español de Latinoamérica). Si no coincide, saldrán otros símbolos
    (por ejemplo, `;` en lugar de `ñ` si la tablet está en inglés).
 
-La app debe estar abierta en pantalla: Android corta la conexión en segundo plano.
+La app debe estar abierta en pantalla: Android corta la conexión en segundo plano. Al volver a
+abrirla se reconecta con el último equipo, salvo que hayas pulsado **Desconectar**.
 
 ## Uso
 
@@ -35,8 +36,7 @@ La app debe estar abierta en pantalla: Android corta la conexión en segundo pla
 - Touchpad: un dedo mueve, un toque hace clic, dos dedos desplazan y un toque con dos
   dedos hace clic derecho. Para arrastrar, mantén **Izquierdo** y mueve con otro dedo.
 
-- **Cursor ×2**, arriba, cambia la velocidad del touchpad (de ×1 a ×5).
-- La vibración se activa o desactiva en la pantalla de conexión.
+- Velocidad del cursor, vibración, distribución y guía inicial: botón **Ajustes**.
 
 ## Compilar
 

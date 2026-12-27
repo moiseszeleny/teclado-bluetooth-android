@@ -39,6 +39,17 @@ class MainActivity : ComponentActivity() {
     private val launchSystemDialog =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh() }
 
+    private val actions = SystemActions(
+        grant = { askPermissions.launch(permissions) },
+        enable = { launchSystemDialog.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) },
+        discoverable = {
+            launchSystemDialog.launch(
+                Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
+                    .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 180),
+            )
+        },
+    )
+
     private val bluetoothEvents = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = refresh()
     }
@@ -48,19 +59,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
-            App(
-                hid = hid,
-                granted = granted,
-                devices = devices,
-                onGrant = { askPermissions.launch(permissions) },
-                onEnable = { launchSystemDialog.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) },
-                onDiscoverable = {
-                    launchSystemDialog.launch(
-                        Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
-                            .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 180),
-                    )
-                },
-            )
+            App(hid, granted, devices, actions)
         }
         if (savedInstanceState == null && !hasPermissions()) askPermissions.launch(permissions)
     }
@@ -74,6 +73,7 @@ class MainActivity : ComponentActivity() {
                 addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
             },
         )
+        hid.onForeground()
         refresh()
     }
 
